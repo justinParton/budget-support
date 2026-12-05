@@ -1,0 +1,7 @@
+{
+  "id": "cardholder-split",
+  "name": "Transaction Organizer",
+  "description": "Track cardmember purchases, assign payments, and see what each person owes.",
+  "icon": "WalletCards",
+  "order": 10
+}
