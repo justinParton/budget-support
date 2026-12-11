@@ -172,6 +172,73 @@ test('issuer-neutral statements, payment allocation, balances and persistence', 
   }
 });
 
+test('imported data can be listed and deleted safely by source account', { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'budgetos-import-delete-'));
+  const path = join(directory, 'test.db');
+  let server;
+  try {
+    server = await start(path);
+    const request = api(server);
+    const oldCsv = [
+      'Date,Merchant,Amount,Member,Type,Reference',
+      '11/01/2026,Coffee,5,,SALE,OLD1',
+      '11/02/2026,Groceries,40,,SALE,OLD2',
+    ].join('\n');
+    const keepCsv = [
+      'Date,Merchant,Amount,Member,Type,Reference',
+      '12/01/2026,Train,25,,SALE,KEEP1',
+    ].join('\n');
+    await request('/upload-csv', {
+      method: 'POST',
+      body: csvBody(oldCsv, { ...signed, sourceAccount: 'Old import' }),
+    });
+    await request('/upload-csv', {
+      method: 'POST',
+      body: csvBody(keepCsv, { ...signed, sourceAccount: 'Keep import' }),
+    });
+
+    const imports = await request('/imports');
+    assert.deepEqual(imports.map(({ source_account, transaction_count }) => [source_account, transaction_count]), [
+      ['Keep import', 1],
+      ['Old import', 2],
+    ]);
+    assert.deepEqual(imports.find(({ source_account }) => source_account === 'Old import'), {
+      source_key: 'old import',
+      source_account: 'Old import',
+      transaction_count: 2,
+      date_from: '2026-11-01',
+      date_to: '2026-11-02',
+      purchases: 2,
+      credits: 0,
+      payments: 0,
+    });
+
+    await request('/imports', {
+      method: 'DELETE',
+      json: { source_key: 'old import', expected_count: 1 },
+      status: 409,
+    });
+    assert.equal((await request('/transactions')).total, 3);
+
+    const deleted = await request('/imports', {
+      method: 'DELETE',
+      json: { source_key: 'old import', expected_count: 2 },
+    });
+    assert.deepEqual(deleted, { source_account: 'Old import', deleted: 2 });
+    assert.equal((await request('/transactions')).total, 1);
+    assert.deepEqual((await request('/imports')).map(({ source_account }) => source_account), ['Keep import']);
+
+    await request('/imports', {
+      method: 'DELETE',
+      json: { source_key: 'old import', expected_count: 2 },
+      status: 404,
+    });
+  } finally {
+    await server?.stop();
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('a second plugin registers its schema and API from its directory', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'budgetos-plugin-'));
   const plugin = join(directory, 'example');

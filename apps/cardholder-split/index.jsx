@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleDollarSign,
+  ArrowDownLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleDollarSign, Database,
   ClipboardList, FileSpreadsheet, ListFilter, Plus, Upload, UsersRound, X,
 } from 'lucide-react';
 import CardmemberManager from './CardmemberManager.jsx';
 import CsvImporter from './CsvImporter.jsx';
+import ImportedDataManager from './ImportedDataManager.jsx';
 import { calendarDate, currentMonth, kindLabels, money, moveMonth, periodLabel, request, save } from './clientApi.js';
 import './styles.css';
 
@@ -338,6 +339,11 @@ export default function CardholderSplit() {
   const visibleList = list.query === listQuery ? list.data : null;
   const openImport = () => setPanel('import');
   const openMembers = () => setPanel('members');
+  const panelCopy = panel === 'import'
+    ? { title: 'Import a statement', description: 'Map the columns from your card statement.' }
+    : panel === 'members'
+      ? { title: 'Manage cardmembers', description: 'Match names or last-four digits from your statements.' }
+      : { title: 'Manage imported data', description: 'Review and remove transactions by source account.' };
 
   return (
     <div className="organizer">
@@ -350,6 +356,9 @@ export default function CardholderSplit() {
           <button className="button" type="button" aria-expanded={panel === 'members'} onClick={() => setPanel(panel === 'members' ? null : 'members')}>
             <UsersRound size={17} /> Cardmembers
           </button>
+          <button className="button" type="button" aria-expanded={panel === 'data'} onClick={() => setPanel(panel === 'data' ? null : 'data')}>
+            <Database size={17} /> Imported data
+          </button>
           <button className="button button-primary" type="button" aria-expanded={panel === 'import'} onClick={() => setPanel(panel === 'import' ? null : 'import')}>
             <Upload size={17} /> Import CSV
           </button>
@@ -359,8 +368,8 @@ export default function CardholderSplit() {
       {panel && <section className="tool-panel" ref={panelRef} tabIndex={-1} aria-labelledby="tool-title">
         <header>
           <div>
-            <h2 id="tool-title">{panel === 'import' ? 'Import a statement' : 'Manage cardmembers'}</h2>
-            <p>{panel === 'import' ? 'Map the columns from your card statement.' : 'Match names or last-four digits from your statements.'}</p>
+            <h2 id="tool-title">{panelCopy.title}</h2>
+            <p>{panelCopy.description}</p>
           </div>
           <button className="button icon-button" type="button" aria-label="Close panel" onClick={() => setPanel(null)}><X size={18} /></button>
         </header>
@@ -370,7 +379,11 @@ export default function CardholderSplit() {
           setMember('all');
           setKind('all');
           setPanel(null);
-        }} /> : <CardmemberManager cardholders={overview.cardholders} onChanged={() => {
+        }} /> : panel === 'members' ? <CardmemberManager cardholders={overview.cardholders} onChanged={() => {
+          setMember('all');
+          setPage(1);
+          refresh();
+        }} /> : <ImportedDataManager onChanged={() => {
           setMember('all');
           setPage(1);
           refresh();

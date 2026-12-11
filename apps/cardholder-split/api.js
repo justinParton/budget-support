@@ -183,6 +183,54 @@ export function createRouter(db) {
     response.json({ imported, skippedDuplicates, rejectedRows, from, to });
   });
 
+  const listImports = db.prepare(`
+    SELECT source_key,
+      MIN(source_account) AS source_account,
+      COUNT(*) AS transaction_count,
+      MIN(tx_date) AS date_from,
+      MAX(tx_date) AS date_to,
+      SUM(CASE WHEN kind = 'purchase' THEN 1 ELSE 0 END) AS purchases,
+      SUM(CASE WHEN kind = 'credit' THEN 1 ELSE 0 END) AS credits,
+      SUM(CASE WHEN kind = 'payment' THEN 1 ELSE 0 END) AS payments
+    FROM transactions
+    GROUP BY source_key
+    ORDER BY date_to DESC, source_account COLLATE NOCASE
+  `);
+  const findImport = db.prepare(`
+    SELECT MIN(source_account) AS source_account, COUNT(*) AS transaction_count
+    FROM transactions WHERE source_key = ?
+  `);
+  const deleteImport = db.prepare('DELETE FROM transactions WHERE source_key = ?');
+  const removeImport = db.transaction((sourceKey, expectedCount) => {
+    const existing = findImport.get(sourceKey);
+    if (!existing.transaction_count) return { status: 'missing' };
+    if (existing.transaction_count !== expectedCount) {
+      return { status: 'changed', transactionCount: existing.transaction_count };
+    }
+    return {
+      status: 'deleted',
+      sourceAccount: existing.source_account,
+      deleted: deleteImport.run(sourceKey).changes,
+    };
+  });
+
+  router.get('/imports', (_request, response) => response.json(listImports.all()));
+  router.delete('/imports', (request, response) => {
+    const body = jsonObject(request.body);
+    const sourceKey = textField(body.source_key, 'Source account key', 120);
+    const expectedCount = integer(body.expected_count, 'Expected transaction count', 50_000);
+    const result = removeImport.immediate(sourceKey, expectedCount);
+    if (result.status === 'missing') {
+      return response.status(404).json({ error: 'Imported data not found. Refresh and try again.' });
+    }
+    if (result.status === 'changed') {
+      return response.status(409).json({
+        error: `This source account now has ${result.transactionCount.toLocaleString('en-US')} transactions. Refresh before deleting it.`,
+      });
+    }
+    return response.json({ source_account: result.sourceAccount, deleted: result.deleted });
+  });
+
   const fields = 'id, tx_date, merchant, amount, kind, category, cardholder_id, source_account';
   const findTransaction = db.prepare(`SELECT ${fields} FROM transactions WHERE id = ?`);
   const updateTransaction = db.prepare(`
