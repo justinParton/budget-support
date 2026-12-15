@@ -14,6 +14,34 @@ Open [localhost:3000](http://localhost:3000). On another device on your private 
 
 SQLite is stored in `./data/budget.db` on the host and survives container recreation. For a file-based backup, stop BudgetOS and copy the data directory before restarting it.
 
+## Publish the container image
+
+`scripts/publish-images.sh` builds the root Dockerfile's `runtime` stage and
+publishes one image at `REGISTRY/app:<tag>`. It reads the version from the root
+`package.json`. GitLab CI supplies the registry path and login credentials
+through `CI_REGISTRY_IMAGE`, `CI_REGISTRY_USER`, and `CI_REGISTRY_PASSWORD`.
+
+For local publishing, use Docker, Git, and Node.js, authenticate with the
+registry, and set the registry project path explicitly:
+
+```sh
+REGISTRY=registry.gitlab.com/group/project DRY_RUN=1 bash scripts/publish-images.sh
+REGISTRY=registry.gitlab.com/group/project bash scripts/publish-images.sh
+```
+
+Commit changes before publishing. Add `ALLOW_DIRTY=1` for a preview of
+uncommitted changes. Local login can also use `GITLAB_USERNAME` and
+`GITLAB_TOKEN`. Override `IMAGE_TAG` or `PLATFORMS` when needed.
+
+The script publishes a commit tag and a matching version tag when a clean
+commit carries `v` plus the package version. `PUBLISH_LATEST=auto` publishes
+`latest` only from the default branch, excluding CI tag pipelines. Use `0` to
+suppress `latest` or `1` to force it. Every published tag is verified.
+
+The supplied Compose file builds from source. For registry deployment, use the
+published `/app` image for the `budgetos` service and preserve its `/app/data`
+volume, port, and initialization settings.
+
 ## Import statements and allocate payments
 
 1. Open **Cardmembers** and add the people who use the account. Enter an optional statement identifier such as `J DOE` or `1234` to match their purchase and credit rows automatically.
